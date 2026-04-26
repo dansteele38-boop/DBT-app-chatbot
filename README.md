@@ -4,14 +4,14 @@ A personal DBT diary card with an AI skills coach, powered by Claude.
 
 ## What's in here
 
-- `src/DBTDiaryCard.jsx` — the main React app (diary, history, chat, materials tabs)
-- `netlify/functions/chat.js` — serverless function that proxies the Claude API so your key stays server-side
+- `DBTDiaryCard.jsx` — the main React app (diary, history, chat, materials tabs)
+- `netlify/functions/chat.mjs` — serverless function that proxies Claude requests so provider credentials stay server-side
 - `netlify.toml` — Netlify build config
-- `vite.config.js`, `index.html`, `src/main.jsx` — Vite scaffold
+- `vite.config.js`, `index.html`, `main.jsx` — Vite scaffold
 
 ## Important: paste in the full handouts
 
-To keep this template readable, the `DBT_MATERIALS` array in `src/DBTDiaryCard.jsx` has placeholder bodies. The full handout text from your original artifact should replace those placeholder `body` strings. The structure is unchanged — just paste the long content back into the matching `body: "..."` fields.
+To keep this template readable, the `DBT_MATERIALS` array in `DBTDiaryCard.jsx` has placeholder bodies. The full handout text from your original artifact should replace those placeholder `body` strings. The structure is unchanged — just paste the long content back into the matching `body: "..."` fields.
 
 The chatbot's reference (the long block inside `SYSTEM_PROMPT`) is already complete — it doesn't depend on the Materials tab content.
 
@@ -21,7 +21,7 @@ You'll need:
 
 - A GitHub account (free)
 - A Netlify account (free)
-- An Anthropic API key (https://console.anthropic.com)
+- Either Netlify AI Gateway enabled for the site or an Anthropic API key configured as a server-side environment variable
 
 ### 1. Push to GitHub
 
@@ -43,18 +43,18 @@ git push -u origin main
 3. Build settings should auto-detect from `netlify.toml`. Confirm:
    - Build command: `npm run build`
    - Publish directory: `dist`
-4. Don't deploy yet — click "Add environment variables" first.
+4. Deploy the site.
 
 ### 3. Set environment variables
 
-In Netlify's site settings → Environment variables, add:
+The chat function runs from Netlify Functions and reads Anthropic credentials only on the server. Netlify AI Gateway can inject the Anthropic variables automatically after the site has a production deploy. If you prefer to use a direct Anthropic account key, add it in Netlify's site settings → Environment variables.
 
 | Key                  | Value                                                |
 |----------------------|------------------------------------------------------|
-| `ANTHROPIC_API_KEY`  | your Anthropic API key (starts with `sk-ant-...`)    |
-| `ACCESS_KEY`         | any random string you make up (e.g. 30+ chars)       |
+| `ANTHROPIC_API_KEY`  | your Anthropic API key                               |
+| `ACCESS_KEY`         | optional shared secret to protect the chat endpoint  |
 
-The `ACCESS_KEY` is a shared secret. Without it, anyone who finds your URL could burn through your API credits. The first time you open the chat tab, the app will ask you for it; it's stored in your browser's localStorage from then on.
+The `ACCESS_KEY` is optional but recommended for public URLs. Without it, anyone who finds your URL could use the chat endpoint. If `ACCESS_KEY` is set, open the chat tab, choose "Set access key", and save the matching value in that browser.
 
 Generate one quickly with:
 ```bash
@@ -64,7 +64,7 @@ or just mash the keyboard.
 
 ### 4. Deploy
 
-Click "Deploy". First build takes ~1 minute. You'll get a URL like `https://wonderful-cat-12345.netlify.app`.
+Trigger a new deploy after changing environment variables. First build takes about a minute. You'll get a URL like `https://wonderful-cat-12345.netlify.app`.
 
 ### 5. (Optional) Custom domain
 
@@ -93,7 +93,7 @@ netlify dev
 This runs both Vite and the function. Set the env vars locally with:
 
 ```bash
-netlify env:set ANTHROPIC_API_KEY sk-ant-xxx
+netlify env:set ANTHROPIC_API_KEY
 netlify env:set ACCESS_KEY your-secret
 ```
 

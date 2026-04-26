@@ -101,6 +101,42 @@ const formatDateShort = (iso) => {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 };
 
+function buildTherapistSummary(entry, history) {
+  const highEmotions = EMOTIONS
+    .filter(k => (entry.emotions[k]?.score || 0) >= 3)
+    .map(k => `${k}: ${entry.emotions[k].score}/5${entry.emotions[k].note ? ` (${entry.emotions[k].note})` : ""}`);
+  const activeUrges = URGES
+    .filter(k => (entry.urges[k]?.score || 0) > 0 || entry.urges[k]?.acted)
+    .map(k => `${k}: ${entry.urges[k].score}/5${entry.urges[k].acted ? " - acted" : ""}`);
+  const twoWeeksAgo = new Date();
+  twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
+  const cutoff = twoWeeksAgo.toISOString().split("T")[0];
+  const recent = (history || []).filter(e => e.date >= cutoff && e.date !== entry.date);
+  const recentHighUrges = recent
+    .flatMap(e => URGES.filter(k => (e.urges[k]?.score || 0) >= 4 || e.urges[k]?.acted).map(k => k))
+    .reduce((acc, k) => ({ ...acc, [k]: (acc[k] || 0) + 1 }), {});
+  const recentPatterns = Object.entries(recentHighUrges)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([k, count]) => `${k} on ${count} recent ${count === 1 ? "day" : "days"}`);
+
+  return [
+    `DBT diary card summary for ${formatDateLong(entry.date)}`,
+    "",
+    "Emotions rated 3 or higher:",
+    highEmotions.length ? highEmotions.join("\n") : "None logged.",
+    "",
+    "Urges or acted-on behaviours:",
+    activeUrges.length ? activeUrges.join("\n") : "None logged.",
+    "",
+    "Notes:",
+    entry.notes?.trim() ? entry.notes.trim() : "No notes added.",
+    "",
+    "Recent 14-day patterns:",
+    recentPatterns.length ? recentPatterns.join("\n") : "No high-urge pattern found in recent saved entries.",
+  ].join("\n");
+}
+
 // ============================================================================
 // SYSTEM PROMPT FOR THE CHATBOT
 // ============================================================================
@@ -400,7 +436,10 @@ export default function DBTDiaryCard() {
       });
 
       if (!response.ok) {
-        const errText = await response.text();
+        let errText = await response.text();
+        try {
+          errText = JSON.parse(errText)?.error || errText;
+        } catch {}
         throw new Error(`API ${response.status}: ${errText}`);
       }
 
@@ -419,7 +458,9 @@ export default function DBTDiaryCard() {
       } catch {}
     } catch (e) {
       console.error("Chat error:", e);
-      setChatError("Couldn't reach the model. Check your connection or access key and try again.");
+      setChatError(e.message.includes("401")
+        ? "This chat is protected by an access key. Use Set access key, then try again."
+        : "Couldn't reach the model. Check the server-side Anthropic configuration and try again.");
       setMessages(newMessages);
     } finally {
       setChatLoading(false);
@@ -474,7 +515,7 @@ export default function DBTDiaryCard() {
       </div>
 
       {tab === "today" && (
-        <TodayView entry={entry} setEntry={setEntry} saveEntry={saveEntry} saved={saved} />
+        <TodayView entry={entry} setEntry={setEntry} saveEntry={saveEntry} saved={saved} history={history} />
       )}
       {tab === "history" && (
         <HistoryView history={history} selectedEntry={selectedEntry} setSelectedEntry={setSelectedEntry} deleteEntry={deleteEntry} />
@@ -498,7 +539,9 @@ export default function DBTDiaryCard() {
 // ============================================================================
 // TODAY VIEW
 // ============================================================================
-function TodayView({ entry, setEntry, saveEntry, saved }) {
+function TodayView({ entry, setEntry, saveEntry, saved, history }) {
+  const [therapistEmail, setTherapistEmail] = useState(() => localStorage.getItem("dbt-therapist-email") || "");
+  const [emailStatus, setEmailStatus] = useState("");
   const updateEmotion = (k, score) =>
     setEntry({ ...entry, emotions: { ...entry.emotions, [k]: { ...entry.emotions[k], score } } });
   const updateEmotionNote = (k, note) =>
@@ -507,6 +550,26 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
     setEntry({ ...entry, urges: { ...entry.urges, [k]: { ...entry.urges[k], score } } });
   const toggleActed = (k) =>
     setEntry({ ...entry, urges: { ...entry.urges, [k]: { ...entry.urges[k], acted: !entry.urges[k].acted } } });
+
+  function updateTherapistEmail(value) {
+    setTherapistEmail(value);
+    localStorage.setItem("dbt-therapist-email", value);
+    setEmailStatus("");
+  }
+
+  async function sendTherapistSummary() {
+    const email = therapistEmail.trim();
+    if (!email) {
+      setEmailStatus("Add your therapist's email address first.");
+      return;
+    }
+
+    await saveEntry();
+    const subject = `DBT diary card summary - ${formatDateLong(entry.date)}`;
+    const body = buildTherapistSummary(entry, history);
+    window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    setEmailStatus("Email draft opened in your mail app.");
+  }
 
   return (
     <div>
@@ -554,6 +617,27 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
           placeholder="What's on your mind today?"
           style={{ width: "100%", padding: 10, border: `1px solid ${MID_TEAL}`, borderRadius: 6, fontSize: 14, fontFamily: "inherit", resize: "vertical", boxSizing: "border-box" }}
         />
+      </Section>
+
+      <Section title="Therapist Summary" subtitle="Save today's entry and open a ready-to-send email draft">
+        <div style={{ padding: 12, background: "#fff", border: `1px solid ${LIGHT_TEAL}`, borderRadius: 6 }}>
+          <label style={{ fontSize: 12, color: "#6b7c80", display: "block", marginBottom: 4 }}>Therapist email</label>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <input
+              type="email"
+              value={therapistEmail}
+              onChange={(e) => updateTherapistEmail(e.target.value)}
+              placeholder="therapist@example.com"
+              style={{ flex: "1 1 220px", padding: 8, border: `1px solid ${MID_TEAL}`, borderRadius: 6, fontSize: 14, fontFamily: "inherit" }}
+            />
+            <button
+              onClick={sendTherapistSummary}
+              style={{ padding: "8px 14px", background: TEAL, color: "#fff", border: "none", borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+              Email Summary
+            </button>
+          </div>
+          {emailStatus && <div style={{ marginTop: 8, fontSize: 12, color: emailStatus.startsWith("Add") ? "#a04545" : TEAL }}>{emailStatus}</div>}
+        </div>
       </Section>
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 18 }}>
@@ -754,7 +838,7 @@ const QUICK_PROMPTS = [
 
 function ChatView({ messages, chatInput, setChatInput, sendMessage, chatLoading, chatError, clearChat, historyCount, messagesEndRef, onOpenMaterials }) {
   const showWelcome = messages.length === 0;
-  const [showKeyInput, setShowKeyInput] = useState(!localStorage.getItem("dbt-access-key"));
+  const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyInput, setKeyInput] = useState("");
 
   function saveKey() {
@@ -786,11 +870,16 @@ function ChatView({ messages, chatInput, setChatInput, sendMessage, chatLoading,
 
       <div style={{ fontSize: 11, color: "#6b7c80", padding: "6px 10px", background: LIGHT_TEAL, borderRadius: 6, marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
         <span>📔 Drawing on your last 14 days ({historyCount} {historyCount === 1 ? "entry" : "entries"} total) and your DBT handouts</span>
-        {messages.length > 0 && (
-          <button onClick={clearChat} style={{ background: "none", border: "none", color: TEAL, fontSize: 11, cursor: "pointer", textDecoration: "underline" }}>
-            Clear chat
+        <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button onClick={() => setShowKeyInput(true)} style={{ background: "none", border: "none", color: TEAL, fontSize: 11, cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+            Set access key
           </button>
-        )}
+          {messages.length > 0 && (
+            <button onClick={clearChat} style={{ background: "none", border: "none", color: TEAL, fontSize: 11, cursor: "pointer", textDecoration: "underline", padding: 0 }}>
+              Clear chat
+            </button>
+          )}
+        </span>
       </div>
 
       <div style={{ flex: 1, marginBottom: 10 }}>
