@@ -4,14 +4,15 @@ A personal DBT diary card with an AI skills coach, powered by Claude.
 
 ## What's in here
 
-- `src/DBTDiaryCard.jsx` — the main React app (diary, history, chat, materials tabs)
-- `netlify/functions/chat.js` — serverless function that proxies the Claude API so your key stays server-side
+- `DBTDiaryCard.jsx` — the main React app (diary, history, chat, materials tabs)
+- `netlify/functions/chat.mjs` — serverless function that proxies the Claude API so your key stays server-side
+- `netlify/functions/email-summary.mjs` — serverless function that generates an editable email draft from the diary card
 - `netlify.toml` — Netlify build config
-- `vite.config.js`, `index.html`, `src/main.jsx` — Vite scaffold
+- `vite.config.js`, `index.html`, `main.jsx` — Vite scaffold
 
 ## Important: paste in the full handouts
 
-To keep this template readable, the `DBT_MATERIALS` array in `src/DBTDiaryCard.jsx` has placeholder bodies. The full handout text from your original artifact should replace those placeholder `body` strings. The structure is unchanged — just paste the long content back into the matching `body: "..."` fields.
+To keep this template readable, the `DBT_MATERIALS` array in `DBTDiaryCard.jsx` has placeholder bodies. The full handout text from your original artifact should replace those placeholder `body` strings. The structure is unchanged — just paste the long content back into the matching `body: "..."` fields.
 
 The chatbot's reference (the long block inside `SYSTEM_PROMPT`) is already complete — it doesn't depend on the Materials tab content.
 
@@ -100,6 +101,7 @@ netlify env:set ACCESS_KEY your-secret
 ## Data and privacy
 
 - All your diary entries live in your browser's `localStorage`. Nothing is sent anywhere except when you use the chat tab — at which point your recent diary context is included in the prompt to Claude.
+- The email summary button sends the current diary card and recent entries to the serverless summary function, then opens the generated text in your email app for review before sending.
 - Clearing your browser data will delete your diary. Consider periodically copy-pasting your entries somewhere safe, or building an export feature later.
 - The `ACCESS_KEY` only protects your API endpoint from being used by strangers; it isn't end-to-end encryption. Don't share your URL.
 

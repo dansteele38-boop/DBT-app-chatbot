@@ -299,6 +299,10 @@ export default function DBTDiaryCard() {
   const [chatError, setChatError] = useState("");
   const messagesEndRef = useRef(null);
 
+  const [emailDraft, setEmailDraft] = useState(null);
+  const [emailSummaryLoading, setEmailSummaryLoading] = useState(false);
+  const [emailSummaryError, setEmailSummaryError] = useState("");
+
   const [activeMaterialIdx, setActiveMaterialIdx] = useState(0);
 
   useEffect(() => {
@@ -432,6 +436,52 @@ export default function DBTDiaryCard() {
     try { await storage.delete("dbt-chat:messages"); } catch {}
   }
 
+  async function generateEmailSummary() {
+    setEmailSummaryError("");
+    setEmailSummaryLoading(true);
+
+    try {
+      const accessKey = localStorage.getItem("dbt-access-key") || "";
+      if (!accessKey) {
+        throw new Error("Enter your access key before generating an email summary.");
+      }
+
+      const response = await fetch("/api/email-summary", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-access-key": accessKey,
+        },
+        body: JSON.stringify({
+          entry,
+          recentEntries: history.slice(0, 14),
+        }),
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`API ${response.status}: ${errText}`);
+      }
+
+      const draft = await response.json();
+      setEmailDraft({
+        subject: draft.subject || `DBT diary card - ${formatDateLong(entry.date)}`,
+        body: draft.body || "",
+      });
+    } catch (e) {
+      console.error("Email summary error:", e);
+      setEmailSummaryError(e.message || "Couldn't generate the email summary. Try again.");
+    } finally {
+      setEmailSummaryLoading(false);
+    }
+  }
+
+  function openEmailDraft() {
+    if (!emailDraft) return;
+    const mailto = `mailto:?subject=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`;
+    window.location.href = mailto;
+  }
+
   if (loading) {
     return (
       <div style={{ padding: 40, textAlign: "center", color: TEAL, fontFamily: "system-ui, sans-serif" }}>
@@ -474,7 +524,18 @@ export default function DBTDiaryCard() {
       </div>
 
       {tab === "today" && (
-        <TodayView entry={entry} setEntry={setEntry} saveEntry={saveEntry} saved={saved} />
+        <TodayView
+          entry={entry}
+          setEntry={setEntry}
+          saveEntry={saveEntry}
+          saved={saved}
+          emailDraft={emailDraft}
+          setEmailDraft={setEmailDraft}
+          generateEmailSummary={generateEmailSummary}
+          emailSummaryLoading={emailSummaryLoading}
+          emailSummaryError={emailSummaryError}
+          openEmailDraft={openEmailDraft}
+        />
       )}
       {tab === "history" && (
         <HistoryView history={history} selectedEntry={selectedEntry} setSelectedEntry={setSelectedEntry} deleteEntry={deleteEntry} />
@@ -498,7 +559,18 @@ export default function DBTDiaryCard() {
 // ============================================================================
 // TODAY VIEW
 // ============================================================================
-function TodayView({ entry, setEntry, saveEntry, saved }) {
+function TodayView({
+  entry,
+  setEntry,
+  saveEntry,
+  saved,
+  emailDraft,
+  setEmailDraft,
+  generateEmailSummary,
+  emailSummaryLoading,
+  emailSummaryError,
+  openEmailDraft,
+}) {
   const updateEmotion = (k, score) =>
     setEntry({ ...entry, emotions: { ...entry.emotions, [k]: { ...entry.emotions[k], score } } });
   const updateEmotionNote = (k, note) =>
@@ -556,6 +628,15 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
         />
       </Section>
 
+      <EmailSummaryPanel
+        draft={emailDraft}
+        setDraft={setEmailDraft}
+        loading={emailSummaryLoading}
+        error={emailSummaryError}
+        onGenerate={generateEmailSummary}
+        onOpenEmail={openEmailDraft}
+      />
+
       <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 18 }}>
         <button
           onClick={saveEntry}
@@ -565,6 +646,91 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
         {saved && <span style={{ color: TEAL, fontSize: 14, fontWeight: 600 }}>✓ Saved</span>}
       </div>
     </div>
+  );
+}
+
+function EmailSummaryPanel({ draft, setDraft, loading, error, onGenerate, onOpenEmail }) {
+  const [showKeyInput, setShowKeyInput] = useState(!localStorage.getItem("dbt-access-key"));
+  const [keyInput, setKeyInput] = useState("");
+
+  function saveKey() {
+    if (keyInput.trim()) {
+      localStorage.setItem("dbt-access-key", keyInput.trim());
+      setShowKeyInput(false);
+      setKeyInput("");
+    }
+  }
+
+  return (
+    <Section title="Email summary" subtitle="Create a concise draft from today’s diary card">
+      {showKeyInput && (
+        <div style={{ padding: 12, background: "#fff7e6", border: "1px solid #f0c674", borderRadius: 6, marginBottom: 10 }}>
+          <div style={{ fontSize: 13, marginBottom: 8, color: "#6b4500" }}>
+            Enter your access key to enable AI summaries:
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder="Access key"
+              style={{ flex: 1, padding: 8, border: `1px solid ${MID_TEAL}`, borderRadius: 4, fontSize: 13 }}
+            />
+            <button onClick={saveKey} style={{ padding: "8px 14px", background: TEAL, color: "#fff", border: "none", borderRadius: 4, fontSize: 13, cursor: "pointer" }}>Save</button>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: draft ? 10 : 0 }}>
+        <button
+          onClick={onGenerate}
+          disabled={loading}
+          style={{
+            padding: "10px 16px",
+            background: TEAL,
+            color: "#fff",
+            border: "none",
+            borderRadius: 6,
+            fontSize: 14,
+            fontWeight: 600,
+            cursor: loading ? "default" : "pointer",
+            opacity: loading ? 0.6 : 1,
+          }}>
+          {loading ? "Generating..." : draft ? "Regenerate summary" : "Generate email summary"}
+        </button>
+        {draft && (
+          <button
+            onClick={onOpenEmail}
+            style={{ padding: "10px 16px", background: "#fff", color: TEAL, border: `1px solid ${TEAL}`, borderRadius: 6, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+            Open email
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div style={{ padding: 10, background: "#fff0f0", border: "1px solid #e5a0a0", borderRadius: 6, fontSize: 13, color: "#a04545", marginTop: 10 }}>
+          {error}
+        </div>
+      )}
+
+      {draft && (
+        <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+          <input
+            value={draft.subject}
+            onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
+            aria-label="Email subject"
+            style={{ width: "100%", padding: 8, border: `1px solid ${MID_TEAL}`, borderRadius: 6, fontSize: 13, fontFamily: "inherit", boxSizing: "border-box" }}
+          />
+          <textarea
+            value={draft.body}
+            onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+            aria-label="Email body"
+            rows={8}
+            style={{ width: "100%", padding: 10, border: `1px solid ${MID_TEAL}`, borderRadius: 6, fontSize: 13, fontFamily: "inherit", resize: "vertical", boxSizing: "border-box", lineHeight: 1.45 }}
+          />
+        </div>
+      )}
+    </Section>
   );
 }
 

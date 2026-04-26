@@ -1,13 +1,21 @@
 // Netlify Function: proxies chat requests to the Anthropic API.
-// Keeps your API key server-side. Validates a shared access key.
+// Keeps the API key server-side and validates a shared access key.
+
+function isAuthorised(req) {
+  const accessKey = req.headers.get("x-access-key");
+  return Boolean(accessKey && process.env.ACCESS_KEY && accessKey === process.env.ACCESS_KEY);
+}
+
+function getAnthropicApiUrl() {
+  return `${(process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/$/, "")}/v1/messages`;
+}
 
 export default async (req) => {
   if (req.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  const accessKey = req.headers.get("x-access-key");
-  if (!accessKey || accessKey !== process.env.ACCESS_KEY) {
+  if (!isAuthorised(req)) {
     return new Response("Unauthorized", { status: 401 });
   }
 
@@ -29,7 +37,7 @@ export default async (req) => {
   }
 
   try {
-    const upstream = await fetch("https://api.anthropic.com/v1/messages", {
+    const upstream = await fetch(getAnthropicApiUrl(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
