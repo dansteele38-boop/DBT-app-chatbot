@@ -101,6 +101,53 @@ const formatDateShort = (iso) => {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 };
 
+function buildTherapistSummary(entry) {
+  const lines = [
+    `DBT diary summary for ${formatDateLong(entry.date)}`,
+    "",
+    "Emotions:",
+  ];
+
+  const emotions = EMOTIONS
+    .map(k => ({ label: k, ...(entry.emotions[k] || {}) }))
+    .filter(x => (x.score || 0) > 0 || (x.note || "").trim());
+
+  if (emotions.length === 0) {
+    lines.push("- None logged");
+  } else {
+    emotions.forEach(x => {
+      lines.push(`- ${x.label}: ${x.score || 0}/5${x.note ? ` (${x.note})` : ""}`);
+    });
+  }
+
+  lines.push("", "Urges:");
+
+  const urges = URGES
+    .map(k => ({ label: k, ...(entry.urges[k] || {}) }))
+    .filter(x => (x.score || 0) > 0 || x.acted || (x.note || "").trim());
+
+  if (urges.length === 0) {
+    lines.push("- None logged");
+  } else {
+    urges.forEach(x => {
+      lines.push(`- ${x.label}: ${x.score || 0}/5${x.acted ? " (acted on)" : ""}${x.note ? ` (${x.note})` : ""}`);
+    });
+  }
+
+  lines.push("", "Notes:");
+  lines.push(entry.notes && entry.notes.trim() ? entry.notes.trim() : "None logged");
+
+  return lines.join("\n");
+}
+
+function buildTherapistMailto(entry, therapistEmail) {
+  const recipient = therapistEmail.trim().replace(/\s+/g, "");
+  const subject = `DBT diary summary - ${formatDateShort(entry.date)}`;
+  const body = buildTherapistSummary(entry);
+
+  return `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 // ============================================================================
 // SYSTEM PROMPT FOR THE CHATBOT
 // ============================================================================
@@ -499,6 +546,9 @@ export default function DBTDiaryCard() {
 // TODAY VIEW
 // ============================================================================
 function TodayView({ entry, setEntry, saveEntry, saved }) {
+  const [therapistEmail, setTherapistEmail] = useState("");
+  const [emailStatus, setEmailStatus] = useState("");
+
   const updateEmotion = (k, score) =>
     setEntry({ ...entry, emotions: { ...entry.emotions, [k]: { ...entry.emotions[k], score } } });
   const updateEmotionNote = (k, note) =>
@@ -507,6 +557,11 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
     setEntry({ ...entry, urges: { ...entry.urges, [k]: { ...entry.urges[k], score } } });
   const toggleActed = (k) =>
     setEntry({ ...entry, urges: { ...entry.urges, [k]: { ...entry.urges[k], acted: !entry.urges[k].acted } } });
+  const emailSummary = () => {
+    window.location.href = buildTherapistMailto(entry, therapistEmail);
+    setEmailStatus("Email draft opened with the current diary summary.");
+    setTimeout(() => setEmailStatus(""), 3000);
+  };
 
   return (
     <div>
@@ -563,6 +618,25 @@ function TodayView({ entry, setEntry, saveEntry, saved }) {
           Save Entry
         </button>
         {saved && <span style={{ color: TEAL, fontSize: 14, fontWeight: 600 }}>✓ Saved</span>}
+      </div>
+
+      <div style={{ marginTop: 12, padding: 12, background: "#fff", border: `1px solid ${LIGHT_TEAL}`, borderRadius: 6 }}>
+        <label style={{ fontSize: 12, color: "#6b7c80", display: "block", marginBottom: 6 }}>Email summary to therapist</label>
+        <div style={{ display: "flex", gap: 8, alignItems: "stretch", flexWrap: "wrap" }}>
+          <input
+            type="email"
+            value={therapistEmail}
+            onChange={(e) => setTherapistEmail(e.target.value)}
+            placeholder="Therapist email"
+            style={{ flex: "1 1 220px", minWidth: 0, padding: 10, border: `1px solid ${MID_TEAL}`, borderRadius: 6, fontSize: 14, fontFamily: "inherit", boxSizing: "border-box" }}
+          />
+          <button
+            onClick={emailSummary}
+            style={{ padding: "10px 14px", background: "#fff", color: TEAL, border: `1px solid ${TEAL}`, borderRadius: 6, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+            Open Email Draft
+          </button>
+        </div>
+        {emailStatus && <div style={{ color: TEAL, fontSize: 12, fontWeight: 600, marginTop: 8 }}>{emailStatus}</div>}
       </div>
     </div>
   );
